@@ -1,77 +1,312 @@
 # WorkNest
 
-WorkNest is a multi-tenant team collaboration MVP built with FastAPI, PostgreSQL, SQLAlchemy, and React.
+**A Multi-Tenant Team Collaboration Platform**
 
-## Included in this version
+WorkNest is a lightweight team collaboration application that enables users to create workspaces, communicate through channels in real time, manage team members and control workspace access through role-based permissions.
 
-- User registration and login with Argon2 password hashing and JWT access tokens.
-- Organization workspaces with Owner, Admin, and Member roles.
-- Organization membership checks on workspace resources.
-- Tenant-scoped channels and messages.
-- Channel creation/deletion restricted to Owner/Admin.
-- Member listing, role updates, and member removal.
-- Email-bound, expiring invitation tokens.
-- REST message history and a basic authenticated WebSocket endpoint.
-- React interface for authentication, workspaces, channels, and messaging.
+Built with **React, FastAPI, PostgreSQL and WebSockets**, WorkNest focuses on secure workspace management and real-time team communication.
 
-Stripe billing, email delivery, production WebSocket broadcasting, password reset, and automated test coverage are not included yet.
+---
 
-## Requirements
+## Features
 
-- Python 3.10+
-- PostgreSQL 14+
-- Node.js 18+
+### Authentication & Security
+- User registration and login.
+- JWT-based authentication.
+- Secure password hashing using Argon2.
+- Protected API endpoints.
+- Workspace membership verification.
 
-## 1. Database
+### Workspace Management
+- Create and switch between multiple workspaces.
+- Separate workspace membership and data.
+- Three access roles: Owner, Admin and Member.
+- Transfer workspace ownership to an existing Admin.
+- Leave a workspace voluntarily.
+- Permanently delete a workspace with confirmation.
 
-Create a PostgreSQL database:
+### Channel Management
+- Create channels within workspaces.
+- View available workspace channels.
+- Delete channels with role-based restrictions.
+- Automatically create a default `general` channel.
 
-```sql
-CREATE DATABASE worknest;
+### Real-Time Messaging
+- Live messaging using WebSockets.
+- Persistent message storage in PostgreSQL.
+- Channel-specific message broadcasting.
+- REST API fallback when WebSocket connectivity is unavailable.
+- Message history retrieval.
+
+### Team & Invitation Management
+- View workspace members.
+- Invite users through shareable invitation links.
+- Email-bound, single-use invitation tokens.
+- Invitation expiry after seven days.
+- Assign Member or Admin roles through invitations.
+- Change member roles (Owner only).
+- Remove members according to role permissions.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React.js, JavaScript, CSS |
+| Backend | Python, FastAPI |
+| Database | PostgreSQL |
+| ORM | SQLAlchemy |
+| Authentication | JWT, Argon2 |
+| Real-Time Communication | WebSockets |
+| HTTP Client | Axios |
+| Icons | Lucide React |
+| Server | Uvicorn |
+
+---
+
+## System Architecture
+
+WorkNest follows a client-server architecture with a React frontend, FastAPI backend and PostgreSQL database.
+
+```mermaid
+flowchart TD
+    U[Users / Team Members]
+    F[React Frontend]
+    A[FastAPI Backend]
+    AUTH[JWT Authentication]
+    RBAC[Role-Based Access Control]
+    WS[WebSocket Connection Manager]
+    DB[(PostgreSQL Database)]
+
+    U --> F
+    F -->|REST API / Axios| A
+    F <-->|WebSocket| WS
+    A --> AUTH
+    AUTH --> RBAC
+    RBAC --> DB
+    A --> DB
+    WS --> DB
+    WS -->|Live Message Broadcast| F
 ```
 
-## 2. Backend
+### Request Flow
+
+1. Users interact with the React frontend.
+2. The frontend communicates with FastAPI through REST APIs.
+3. JWT authentication verifies the identity of the requesting user.
+4. Role and workspace membership checks authorize workspace operations.
+5. SQLAlchemy manages database operations with PostgreSQL.
+6. WebSockets provide real-time channel communication.
+7. Messages are persisted and broadcast to connected channel members.
+
+### Database Entities
+
+The application uses the following core entities:
+
+| Entity | Responsibility |
+|---|---|
+| User | Stores user accounts and authentication information |
+| Organization | Represents a workspace |
+| Membership | Connects users to workspaces and stores their roles |
+| Channel | Stores workspace-specific channels |
+| Message | Stores channel messages and their authors |
+| Invitation | Stores invitation tokens, roles and expiry information |
+
+**Multi-tenancy:** Workspace-owned resources are scoped by organization ID, and protected operations verify workspace membership before returning data or performing changes.
+
+---
+
+## Role-Based Access Control
+
+WorkNest uses three workspace roles.
+
+| Operation | Owner | Admin | Member |
+|---|:---:|:---:|:---:|
+| View workspace channels | Yes | Yes | Yes |
+| Send messages | Yes | Yes | Yes |
+| View members | Yes | Yes | Yes |
+| Create channels | Yes | Yes | No |
+| Delete channels | Yes | Yes | No |
+| Invite members | Yes | Yes | No |
+| Change member roles | Yes | No | No |
+| Remove members | Yes | Yes* | No |
+| Transfer ownership | Yes | No | No |
+| Leave workspace | After transfer | Yes | Yes |
+| Delete workspace | Yes | No | No |
+
+*Admins cannot remove another Admin or the Owner. The Owner cannot be removed. The default `general` channel cannot be deleted.
+
+---
+
+## API Reference
+
+All protected REST endpoints require a JWT bearer token in the Authorization header.
+
+### Authentication
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/auth/register` | Register a new user |
+| POST | `/api/auth/login` | Authenticate a user |
+| GET | `/api/auth/me` | Retrieve current user details |
+
+### Workspaces
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/organizations` | List user's workspaces |
+| POST | `/api/organizations` | Create a workspace |
+| DELETE | `/api/organizations/{org_id}` | Permanently delete a workspace |
+| DELETE | `/api/organizations/{org_id}/leave` | Leave a workspace |
+| POST | `/api/organizations/{org_id}/transfer-ownership?member_user_id={user_id}` | Transfer ownership |
+
+### Members & Invitations
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/organizations/{org_id}/members` | List workspace members |
+| PATCH | `/api/organizations/{org_id}/members/{member_user_id}` | Update member role |
+| DELETE | `/api/organizations/{org_id}/members/{member_user_id}` | Remove a member |
+| POST | `/api/organizations/{org_id}/invitations` | Generate an invitation |
+| POST | `/api/invitations/accept` | Accept an invitation |
+
+### Channels & Messages
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/organizations/{org_id}/channels` | List channels |
+| POST | `/api/organizations/{org_id}/channels` | Create a channel |
+| DELETE | `/api/organizations/{org_id}/channels/{channel_id}` | Delete a channel |
+| GET | `/api/organizations/{org_id}/channels/{channel_id}/messages` | Retrieve message history |
+| POST | `/api/organizations/{org_id}/channels/{channel_id}/messages` | Send a message |
+
+### WebSocket
+
+```text
+/ws/organizations/{org_id}/channels/{channel_id}?token={JWT}
+```
+
+Provides authenticated, channel-specific real-time messaging.
+
+### Utility Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | API status |
+| GET | `/health` | API and database health check |
+| GET | `/docs` | Interactive Swagger API documentation |
+
+---
+
+## Screenshots
+
+Screenshots and the deployed application preview will be added after deployment.
+
+<!-- Add screenshots here after deployment. -->
+
+Suggested screenshots:
+- Workspace dashboard
+- Real-time channel messaging
+- Members and invitation management
+- Workspace settings and ownership transfer
+
+---
+
+## Local Setup & Installation
+
+### Prerequisites
+
+- Python 3.10+
+- Node.js 18+
+- PostgreSQL 14+
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Aryanjx/WorkNest.git
+cd WorkNest
+```
+
+### 2. Configure PostgreSQL
+
+Create a database named `worknest` using pgAdmin 4 or PostgreSQL.
+
+### 3. Backend Setup
 
 ```powershell
 cd backend
+
 python -m venv .venv
+
 .\.venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
+
 Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` and set your PostgreSQL password and a long random `SECRET_KEY`.
+Configure `backend/.env`:
 
-Run the API:
+```env
+DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/worknest
+SECRET_KEY=YOUR_LONG_RANDOM_SECRET_KEY
+ACCESS_TOKEN_MINUTES=1440
+ENVIRONMENT=development
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+```
+
+Start the backend:
 
 ```powershell
 uvicorn main:app --reload
 ```
 
-API docs: http://127.0.0.1:8000/docs
+Backend: `http://127.0.0.1:8000`
 
-## 3. Frontend
+API documentation: `http://127.0.0.1:8000/docs`
+
+### 4. Frontend Setup
 
 Open a second terminal:
 
 ```powershell
 cd frontend
+
 npm install
+
 npm run dev
 ```
 
-Open http://localhost:5173.
+Frontend: `http://localhost:5173`
 
-## Security notes before deployment
+For a different backend URL, create `frontend/.env`:
 
-- Set a strong, unique `SECRET_KEY`; never deploy with the development fallback.
-- Restrict CORS to your real frontend domain.
-- Use HTTPS and secure secret management.
-- Add database migrations (Alembic), rate limiting, audit logging, and automated tests.
-- Add WebSocket broadcast/pub-sub (for example Redis) for multi-user live delivery. The included WebSocket endpoint currently persists and echoes messages to the connected client; REST messaging is the reliable shared-history path.
-- Configure email delivery before treating invitation tokens as a production invitation workflow.
-- Add Stripe Checkout and verified, idempotent webhook processing only after the core product is tested.
+```env
+VITE_API_URL=http://127.0.0.1:8000
+```
 
-## Important architecture note
+---
 
-Every organization-owned query in the API scopes by `organization_id`, and the organization ID is verified against the authenticated user's membership before the resource is returned or modified. This is application-layer tenant isolation; database Row-Level Security is not configured in this starter.
+## Security & Engineering Notes
+
+- Passwords are hashed using Argon2 rather than stored as plaintext.
+- Protected REST endpoints use JWT authentication.
+- Workspace operations verify user membership and permissions.
+- Invitation tokens are email-bound, single-use and expire after seven days.
+- Workspace deletion explicitly removes associated messages, channels, invitations and memberships.
+- Ownership transfer updates the previous and new owner's roles.
+- The WebSocket connection manager currently operates in a single backend process.
+- Tenant isolation is enforced at the application layer; PostgreSQL Row-Level Security is not configured.
+- The MVP uses SQLAlchemy `create_all()` for table creation. Alembic migrations are not yet configured.
+
+For production deployment, configure HTTPS/WSS, trusted CORS origins, secure environment variables, automated tests, monitoring and appropriate database backups.
+
+---
+
+## Project
+
+**GitHub:** https://github.com/Aryanjx/WorkNest
+
+
+
